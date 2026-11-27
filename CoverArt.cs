@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace CrewRadio;
+namespace Dial;
 
 /// <summary>Capa pronta para o card: imagem pequena (data URL), malha 6x7 de cores e cor de destaque.</summary>
 public sealed class CoverInfo
@@ -16,7 +16,7 @@ public sealed class CoverInfo
 
 /// <summary>
 /// Baixa as capas das playlists uma vez e guarda em memória (o menu da rádio desenha os quadrados com elas).
-/// Fica em cache em %APPDATA%\CrewRadio\covers.json.
+/// Fica em cache em %APPDATA%\Dial\covers.json.
 /// </summary>
 public sealed class CoverArt
 {

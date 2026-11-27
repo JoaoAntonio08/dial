@@ -2,14 +2,16 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- 10.0.19041: libera a API de controle de mídia do Windows (Spotify, Apple Music...) -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <AssemblyName>CrewRadio</AssemblyName>
-    <Product>Crew Radio</Product>
-    <Version>1.0.0</Version>
+    <AssemblyName>Dial</AssemblyName>
+    <Product>Dial</Product>
+    <Version>2.0.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Publish: um único .exe que já leva o .NET junto -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -27,7 +29,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Bridge.js" />
+    <EmbeddedResource Include="Bridges\*.js" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -37,6 +39,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>
 
 </Project>

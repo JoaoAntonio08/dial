@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using WinForms = System.Windows.Forms;
 
-namespace CrewRadio;
+namespace Dial;
 
 /// <summary>Ícone perto do relógio, com o menu de controle da rádio.</summary>
 public sealed class TrayIcon : IDisposable
@@ -19,21 +19,25 @@ public sealed class TrayIcon : IDisposable
     public event Action? Exit;
     public event Action<bool>? SteamModeChanged;
     public event Action? SteamHelp;
+    public event Action? ChangeService;
+    public event Action? ConnectSpotify;
 
     private readonly WinForms.ToolStripMenuItem _steamItem;
+    private readonly WinForms.ToolStripMenuItem? _spotifyItem;
+    private readonly WinForms.ToolStripMenuItem _reloadItem;
     private bool _suppress;
 
-    public TrayIcon()
+    public TrayIcon(ServiceInfo service, string openLabel)
     {
         _icon = new WinForms.NotifyIcon
         {
             Icon = BuildIcon(),
-            Text = "Crew Radio",
+            Text = "Dial",
             Visible = true,
         };
 
         var menu = new WinForms.ContextMenuStrip();
-        var title = new WinForms.ToolStripMenuItem("📻 Crew Radio") { Enabled = false };
+        var title = new WinForms.ToolStripMenuItem("Dial  ·  " + service.Name) { Enabled = false };
         menu.Items.Add(title);
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Tocar / pausar", null, (_, _) => Command?.Invoke(RadioCommand.TogglePlay));
@@ -41,8 +45,19 @@ public sealed class TrayIcon : IDisposable
         menu.Items.Add("Música anterior", null, (_, _) => Command?.Invoke(RadioCommand.Previous));
         menu.Items.Add("Abrir menu da rádio (overlay)", null, (_, _) => OpenMenu?.Invoke());
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add("Abrir player / fazer login", null, (_, _) => OpenPlayer?.Invoke());
-        menu.Items.Add("Recarregar playlists", null, (_, _) => ReloadPlaylists?.Invoke());
+        menu.Items.Add(service.Embedded ? openLabel + " / fazer login" : openLabel, null, (_, _) => OpenPlayer?.Invoke());
+        _reloadItem = new WinForms.ToolStripMenuItem("Recarregar playlists", null, (_, _) => ReloadPlaylists?.Invoke());
+        menu.Items.Add(_reloadItem);
+        if (service.Id == ServiceId.Spotify)
+        {
+            _spotifyItem = new WinForms.ToolStripMenuItem("Conectar playlists do Spotify…", null, (_, _) => ConnectSpotify?.Invoke());
+            menu.Items.Add(_spotifyItem);
+        }
+        else if (!service.Embedded)
+        {
+            _reloadItem.Visible = false; // Apple Music: sem lista de playlists
+        }
+        menu.Items.Add("Trocar app de música…", null, (_, _) => ChangeService?.Invoke());
         menu.Items.Add(new WinForms.ToolStripSeparator());
         _steamItem = new WinForms.ToolStripMenuItem("Controle pelo Steam Input (o jogo não recebe os botões)") { CheckOnClick = true };
         _steamItem.CheckedChanged += (_, _) => { if (!_suppress) SteamModeChanged?.Invoke(_steamItem.Checked); };
@@ -55,6 +70,14 @@ public sealed class TrayIcon : IDisposable
         menu.Items.Add("Sair", null, (_, _) => Exit?.Invoke());
         _icon.ContextMenuStrip = menu;
         _icon.DoubleClick += (_, _) => OpenPlayer?.Invoke();
+    }
+
+    /// <summary>Spotify: troca o texto do item conforme a Web API estiver conectada.</summary>
+    public void SetSpotifyConnected(bool on)
+    {
+        if (_spotifyItem == null) return;
+        _spotifyItem.Text = on ? "Playlists do Spotify (conectado)…" : "Conectar playlists do Spotify…";
+        _reloadItem.Visible = on;
     }
 
     /// <summary>Marca/desmarca sem disparar o evento.</summary>

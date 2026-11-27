@@ -1,7 +1,7 @@
 using System.IO;
 using Microsoft.Web.WebView2.Core;
 
-namespace CrewRadio;
+namespace Dial;
 
 /// <summary>
 /// Um único navegador interno (WebView2) para o player e para o menu: metade dos processos e da memória.

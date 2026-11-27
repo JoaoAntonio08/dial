@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 
-namespace CrewRadio;
+namespace Dial;
 
 /// <summary>
 /// Cofre do login: guarda uma cópia criptografada (DPAPI, só o seu usuário do Windows abre) dos cookies
@@ -66,6 +66,7 @@ public static class LoginKeeper
             SameSite = (int)c.SameSite,
         }).ToList();
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(data));
+        // "CrewRadio.login" é do nome antigo; continua igual para abrir os cofres já gravados
         var enc = ProtectedData.Protect(bytes, Encoding.UTF8.GetBytes("CrewRadio.login"), DataProtectionScope.CurrentUser);
         Directory.CreateDirectory(Settings.Folder);
         var tmp = FilePath + ".tmp";

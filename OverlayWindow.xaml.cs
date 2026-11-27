@@ -7,7 +7,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-namespace CrewRadio;
+namespace Dial;
 
 /// <summary>
 /// Tudo o que aparece por cima do jogo: o menu da rádio (faixa de capas no topo, centralizada)
@@ -285,7 +285,7 @@ public partial class OverlayWindow : Window
             });
             stack.Children.Add(new TextBlock
             {
-                Text = t.Kind == "shuffle" ? (t.On ? "ALEATÓRIO ON" : "ALEATÓRIO OFF") : "ABRIR PLAYER",
+                Text = t.Kind == "shuffle" ? (t.On ? "ALEATÓRIO ON" : "ALEATÓRIO OFF") : t.Title.ToUpperInvariant(),
                 FontFamily = (FontFamily)FindResource("Cond"),
                 FontSize = 15,
                 Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 255, 255, 255)),

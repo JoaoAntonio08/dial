@@ -5,15 +5,23 @@ using System.Text.Json;
 using System.Windows;
 using Microsoft.Web.WebView2.Core;
 
-namespace CrewRadio;
+namespace Dial;
 
 /// <summary>
-/// Janela que hospeda o player oficial do YouTube Music (WebView2).
-/// Fica escondida durante o jogo; o áudio continua tocando.
+/// Janela que hospeda o player oficial do serviço (YouTube Music, Deezer ou SoundCloud) num WebView2.
+/// Fica fora da tela enquanto você joga ou trabalha; o áudio continua tocando.
 /// </summary>
-public partial class PlayerWindow : Window
+public partial class PlayerWindow : Window, IMusicSource
 {
-    private const string Home = "https://music.youtube.com/";
+    private readonly WebServiceSpec _spec;
+    private string Home => _spec.Home;
+    private string ServiceName => _spec.Service.Name;
+
+    public ServiceInfo Service => _spec.Service;
+    public bool HasLibrary => true;
+    public string OpenLabel => "Abrir player";
+    public IReadOnlyList<PlaylistItem> BuiltInPlaylists => _spec.BuiltIn;
+    public string LoginHint => _spec.LoginHint;
 
     public event Action<PlayerState>? PlayerStateChanged;
     public event Action? BridgeReady;
@@ -71,9 +79,12 @@ public partial class PlayerWindow : Window
         catch (Exception ex) { Diag?.Invoke("Cofre do login: " + ex.Message); }
     }
 
-    public PlayerWindow()
+    public PlayerWindow(WebServiceSpec spec)
     {
+        _spec = spec;
         InitializeComponent();
+        Title = "Dial · " + ServiceName;
+        BannerText.Text = $"Entre na sua conta do {ServiceName} aqui embaixo. Depois clique em esconder: a música continua tocando e o Dial fica no ícone perto do relógio.";
         Closing += OnClosing;
         // Vigia independente da página: se a ponte travar, o "Carregando…" não fica para sempre.
         _watch.Tick += (_, _) =>
@@ -88,13 +99,33 @@ public partial class PlayerWindow : Window
             // retomada automática que falhou de novo: só registra, sem encher a tela de avisos
             if (_pendingId == "(retomar)" && _recoverCount > 1) return;
             PlayFailed?.Invoke(!IsReady || stale > 5
-                ? "O YouTube Music não respondeu — tente de novo (ou abra o player pelo ícone ♪)"
+                ? $"O {ServiceName} não respondeu. Tente de novo (ou abra o player pelo ícone ♪)"
                 : LastState.LoggedIn ? "Não consegui começar a tocar"
-                : "Sua conta saiu do YouTube Music — entre de novo no player");
+                : $"Sua conta saiu do {ServiceName}. Entre de novo no player");
         };
     }
 
-    public async Task InitAsync()
+    public async Task InitAsync(bool firstRun)
+    {
+        if (!firstRun)
+        {
+            // o WebView2 precisa de uma janela real para iniciar: abre fora da tela
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = -32000;
+            Top = -32000;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+        }
+        Show();
+        await InitWebAsync();
+        if (!firstRun)
+        {
+            HidePlayer();
+            ShowActivated = true;
+        }
+    }
+
+    private async Task InitWebAsync()
     {
         await Web.EnsureCoreWebView2Async(await WebEnv.GetAsync());
 
@@ -103,7 +134,7 @@ public partial class PlayerWindow : Window
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = true;
 
-        // "Sair do site? As alterações talvez não sejam salvas": o YouTube Music pede isso ao trocar de
+        // "Sair do site? As alterações talvez não sejam salvas": alguns sites pedem isso ao trocar de
         // playlist e a troca fica parada esperando alguém clicar. Aqui a resposta é sempre "Sair".
         core.Settings.AreDefaultScriptDialogsEnabled = false;
         core.ScriptDialogOpening += (_, ev) =>
@@ -115,7 +146,7 @@ public partial class PlayerWindow : Window
 
         await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadBridge());
         core.WebMessageReceived += OnWebMessage;
-        // Aba do YouTube Music travou ou caiu: registra e recarrega sozinho
+        // Aba do player travou ou caiu: registra e recarrega sozinho
         core.ProcessFailed += (_, ev) =>
         {
             Diag?.Invoke($"Navegador interno falhou: {ev.ProcessFailedKind} ({ev.Reason}, código {ev.ExitCode})");
@@ -127,14 +158,14 @@ public partial class PlayerWindow : Window
         core.NavigationCompleted += (_, _) =>
         {
             if (!_pendingAutoPlay) return;
-            // Playlist privada/curtidas sem login: o YouTube Music manda de volta para a home
-            if (Uri.TryCreate(core.Source, UriKind.Absolute, out var u) && !u.AbsolutePath.StartsWith("/watch"))
+            // Playlist privada/curtidas sem login: o site manda de volta para a página inicial
+            if (!_pendingId.StartsWith("(") && !_spec.IsOnPlaylist(core.Source ?? "", _pendingId))
             {
                 _pendingAutoPlay = false;
-                Diag?.Invoke($"Playlist {_pendingId} voltou para {u.AbsolutePath} (login={LastState.LoggedIn})");
+                Diag?.Invoke($"Playlist {_pendingId} voltou para {core.Source} (login={LastState.LoggedIn})");
                 PlayFailed?.Invoke(LastState.LoggedIn
                     ? "Essa playlist não abriu"
-                    : "Sua conta saiu do YouTube Music — entre de novo no player");
+                    : $"Sua conta saiu do {ServiceName}. Entre de novo no player");
                 return;
             }
             _autoPlayDeadline = DateTime.Now.AddSeconds(12);
@@ -143,14 +174,14 @@ public partial class PlayerWindow : Window
         core.NewWindowRequested += (_, e) =>
         {
             e.Handled = true;
-            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Host.EndsWith("music.youtube.com"))
+            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Host.EndsWith(_spec.Host))
                 core.Navigate(e.Uri);
             else
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri) { UseShellExecute = true }); } catch { }
         };
 
         // Cofre do login: se o perfil abriu sem os cookies do Google, devolve a cópia salva
-        try
+        if (_spec.GoogleLogin) try
         {
             var had = await LoginKeeper.DescribeAsync(core.CookieManager);
             Diag?.Invoke($"Cookies de login ao abrir: {had} (cofre: {(LoginKeeper.HasBackup ? "sim" : "não")})");
@@ -178,10 +209,10 @@ public partial class PlayerWindow : Window
         health.Start();
     }
 
-    private static string LoadBridge()
+    private string LoadBridge()
     {
         var asm = Assembly.GetExecutingAssembly();
-        var name = asm.GetManifestResourceNames().First(n => n.EndsWith("Bridge.js"));
+        var name = asm.GetManifestResourceNames().First(n => n.EndsWith("." + _spec.Bridge));
         using var s = asm.GetManifestResourceStream(name)!;
         using var r = new StreamReader(s);
         return r.ReadToEnd();
@@ -222,7 +253,7 @@ public partial class PlayerWindow : Window
                     _lastRaw = e.WebMessageAsJson;
                     HandleAutoPlay(st);
                     CheckStall(st);
-                    KeepLogin(st);
+                    if (_spec.GoogleLogin) KeepLogin(st);
                     PlayerStateChanged?.Invoke(st);
                     break;
                 case "playlists":
@@ -250,8 +281,7 @@ public partial class PlayerWindow : Window
         // Sem Premium pode entrar um anúncio antes (sem título): tocando já conta como sucesso.
         var src = Web.CoreWebView2?.Source ?? "";
         // precisa já estar na playlist escolhida (durante a troca a página antiga ainda manda o estado dela)
-        var onWatch = src.Contains("/watch")
-            && (_pendingId.StartsWith("(") || src.Contains("list=" + Uri.EscapeDataString(_pendingId)));
+        var onWatch = _pendingId.StartsWith("(") || _spec.IsOnPlaylist(src, _pendingId);
         if (st.Playing && onWatch && (!string.IsNullOrEmpty(st.Title) || st.Time > 0))
         {
             _pendingAutoPlay = false;
@@ -265,8 +295,12 @@ public partial class PlayerWindow : Window
             return;
         }
         // o prazo e a falha ficam com o _watch
-        if (st.HasPlayer && onWatch && !st.Playing && DateTime.Now < _autoPlayDeadline)
-            Exec("__crewRadio.play()");
+        // a página da playlist abriu: aperta o "tocar" dela (no YouTube Music a música já vem carregada)
+        if (onWatch && !st.Playing && DateTime.Now < _autoPlayDeadline && (DateTime.Now - _lastStart).TotalSeconds > 2)
+        {
+            _lastStart = DateTime.Now;
+            Exec(_pendingId.StartsWith("(") ? "__dial.play()" : "__dial.startPage()");
+        }
     }
 
     /// <summary>
@@ -281,7 +315,7 @@ public partial class PlayerWindow : Window
         // Pausa (2) é sempre intencional: botão do app, tecla de mídia do teclado ou o próprio site
         var pausedOnPurpose = st.Ps == 2 || st.Ps == 0;
         if (st.Playing && st.Ps == 1 && _progressKey == key && st.Time - _progressTime > 0.05) _everPlayed = true;
-        // Ao abrir o app o YouTube Music restaura a última música parada: isso não é travamento
+        // Ao abrir o app o site restaura a última música parada: isso não é travamento
         if (!_everPlayed || _pendingAutoPlay || _userPaused || pausedOnPurpose || string.IsNullOrEmpty(st.Title) || atEnd
             || key != _progressKey || Math.Abs(st.Time - _progressTime) > 0.05)
         {
@@ -299,7 +333,7 @@ public partial class PlayerWindow : Window
         {
             _stallStage = 1;
             Diag?.Invoke($"Música parada há {stuck:0}s, tentando play: {_lastRaw}");
-            Exec("__crewRadio.play()");
+            Exec("__dial.play()");
         }
         else if (stuck > 20 && _stallStage == 1)
         {
@@ -321,8 +355,8 @@ public partial class PlayerWindow : Window
         _recoverCount++;
         Diag?.Invoke($"Recuperando o player, tentativa {_recoverCount} ({why}): url={core.Source} último={_lastRaw}");
         _userPaused = false;
-        // só manda retomar se havia música (página /watch); na home só recarrega
-        if (core.Source?.Contains("/watch") == true)
+        // só manda retomar se havia música tocando; senão só recarrega
+        if (_everPlayed && !string.IsNullOrEmpty(LastState.Title))
         {
             _pendingAutoPlay = true;
             _pendingShuffle = false;
@@ -340,6 +374,7 @@ public partial class PlayerWindow : Window
     }
 
     private int _recoverCount;
+    private DateTime _lastStart = DateTime.MinValue;
     /// <summary>Já tocou música nesta sessão do app (só então o vigia de travamento age).</summary>
     private bool _everPlayed;
 
@@ -357,7 +392,7 @@ public partial class PlayerWindow : Window
             if (core == null) return;
             // shuffleStart é assíncrono na página (muda, embaralha, pula, desmuta); aqui só dispara
             var found = await WithTimeout(core.ExecuteScriptAsync(
-                "(() => { if (!window.__crewRadio || !__crewRadio.shuffleStart) return false; __crewRadio.shuffleStart(); return true; })()"), 2000);
+                "(() => { if (!window.__dial || !__dial.shuffleStart) return false; __dial.shuffleStart(); return true; })()"), 2000);
             if (found != "true") Diag?.Invoke("Aleatório: a página não respondeu ao embaralhar.");
         }
         catch (Exception ex) { Diag?.Invoke("Aleatório: " + ex.Message); }
@@ -376,7 +411,7 @@ public partial class PlayerWindow : Window
     private void Exec(string js)
     {
         if (Web.CoreWebView2 == null) return;
-        _ = Web.CoreWebView2.ExecuteScriptAsync($"try {{ if (window.__crewRadio) {{ {js}; }} }} catch (e) {{}}");
+        _ = Web.CoreWebView2.ExecuteScriptAsync($"try {{ if (window.__dial) {{ {js}; }} }} catch (e) {{}}");
     }
 
     // ----------------- comandos -----------------
@@ -387,7 +422,7 @@ public partial class PlayerWindow : Window
         _userPaused = LastState.Playing; // estava tocando -> agora o usuário pausou
         _stallStage = 0;
         _progressAt = DateTime.Now;
-        Exec("__crewRadio.toggle()");
+        Exec("__dial.toggle()");
     }
 
     public void Next()
@@ -395,7 +430,7 @@ public partial class PlayerWindow : Window
         if (PageDead) { Recover("página parada (próxima)"); return; }
         _userPaused = false;
         _progressAt = DateTime.Now;
-        Exec("__crewRadio.next()");
+        Exec("__dial.next()");
     }
 
     public void Previous()
@@ -403,13 +438,13 @@ public partial class PlayerWindow : Window
         if (PageDead) { Recover("página parada (anterior)"); return; }
         _userPaused = false;
         _progressAt = DateTime.Now;
-        Exec("__crewRadio.prev()");
+        Exec("__dial.prev()");
     }
 
     public async Task<int> VolumeByAsync(int delta)
     {
         if (Web.CoreWebView2 == null) return -1;
-        var r = await WithTimeout(Web.CoreWebView2.ExecuteScriptAsync($"window.__crewRadio ? __crewRadio.volumeBy({delta}) : -1"), 2000);
+        var r = await WithTimeout(Web.CoreWebView2.ExecuteScriptAsync($"window.__dial ? __dial.volumeBy({delta}) : -1"), 2000);
         return int.TryParse(r, out var v) ? v : -1;
     }
 
@@ -424,14 +459,14 @@ public partial class PlayerWindow : Window
         _autoPlayDeadline = DateTime.Now.AddSeconds(20);
         _watch.Start();
         Diag?.Invoke($"Tocar playlist {playlistId} (ponte={(IsReady ? "ok" : "não carregou")}, login={LastState.LoggedIn})");
-        Web.CoreWebView2.Navigate("https://music.youtube.com/watch?list=" + Uri.EscapeDataString(playlistId));
+        Web.CoreWebView2.Navigate(_spec.PlaylistUrl(playlistId));
     }
 
     public async Task<(List<PlaylistItem> items, string error)> GetPlaylistsAsync()
     {
         if (Web.CoreWebView2 == null || !IsReady) return (new(), "player ainda carregando");
         _playlistsTcs = new TaskCompletionSource<(List<PlaylistItem>, string)>();
-        Exec("__crewRadio.getPlaylists()");
+        Exec("__dial.getPlaylists()");
         var done = await Task.WhenAny(_playlistsTcs.Task, Task.Delay(15000));
         return done == _playlistsTcs.Task ? _playlistsTcs.Task.Result : (new(), "tempo esgotado");
     }
@@ -458,7 +493,7 @@ public partial class PlayerWindow : Window
 
     /// <summary>
     /// "Esconde" o player jogando a janela para fora da tela. Com Hide() o WebView2 vira página
-    /// em segundo plano e o YouTube Music pode travar na troca de música.
+    /// em segundo plano e o site pode travar na troca de música.
     /// </summary>
     public void HidePlayer()
     {
@@ -481,12 +516,15 @@ public partial class PlayerWindow : Window
         core.Environment.BrowserProcessExited += (_, _) => exited.TrySetResult();
         try
         {
-            if (LastState.LoggedIn) await LoginKeeper.SaveAsync(core.CookieManager);
-            Diag?.Invoke($"Saindo. Cookies de login: {await LoginKeeper.DescribeAsync(core.CookieManager)}");
+            if (_spec.GoogleLogin)
+            {
+                if (LastState.LoggedIn) await LoginKeeper.SaveAsync(core.CookieManager);
+                Diag?.Invoke($"Saindo. Cookies de login: {await LoginKeeper.DescribeAsync(core.CookieManager)}");
+            }
         }
         catch { }
         // página travada (ex.: diálogo aberto) não pode segurar a saída
-        try { await WithTimeout(core.ExecuteScriptAsync("document.querySelector('video') && document.querySelector('video').pause()"), 1500); } catch { }
+        try { await WithTimeout(core.ExecuteScriptAsync("try { window.__dial && __dial.pause && __dial.pause(); } catch (e) {}"), 1500); } catch { }
         Web.Dispose();
         await Task.WhenAny(exited.Task, Task.Delay(4000));
     }

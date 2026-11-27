@@ -1,9 +1,9 @@
-// Crew Radio — ponte dentro da página do YouTube Music.
+// Dial — ponte dentro da página do YouTube Music.
 // Roda só no player oficial (music.youtube.com) dentro do app; não baixa nada.
 (() => {
   if (window.top !== window) return;
   if (location.hostname !== 'music.youtube.com') return;
-  if (window.__crewRadio) return;
+  if (window.__dial) return;
 
   // Impede o "Sair do site?" do YouTube Music quando o app troca de playlist
   // (registrado antes dos listeners da página, então corta os dela).
@@ -197,7 +197,7 @@
     return v;
   }
 
-  window.__crewRadio = {
+  window.__dial = {
     state,
     toggle() {
       const p = player();
@@ -208,6 +208,18 @@
       }
     },
     play() { const p = player(); if (p && p.playVideo) p.playVideo(); else { const v = video(); if (v) v.play(); } },
+    pause() { const p = player(); if (p && p.pauseVideo) p.pauseVideo(); else { const v = video(); if (v) v.pause(); } },
+    // em /watch?list= a primeira música já vem carregada: basta dar play.
+    // Na página da playlist (/playlist?list=) aperta o "Tocar" do cabeçalho.
+    startPage() {
+      if (location.pathname !== '/playlist') { window.__dial.play(); return; }
+      clickFirst([
+        'ytmusic-responsive-header-renderer ytmusic-play-button-renderer',
+        'ytmusic-detail-header-renderer ytmusic-play-button-renderer',
+        '#header ytmusic-play-button-renderer',
+        'ytmusic-responsive-header-renderer #action-buttons button',
+      ]);
+    },
     next() {
       if (!clickFirst(['ytmusic-player-bar .next-button', 'tp-yt-paper-icon-button.next-button'])) {
         const p = player(); if (p && p.nextVideo) p.nextVideo();
@@ -237,10 +249,10 @@
       let ok = false;
       try {
         const before = title();
-        ok = window.__crewRadio.shuffleQueue();
+        ok = window.__dial.shuffleQueue();
         if (ok) {
           await sleep(400);
-          window.__crewRadio.next();
+          window.__dial.next();
           for (let i = 0; i < 30 && title() === before; i++) await sleep(150);
         }
       } finally {
@@ -257,7 +269,7 @@
     const d = $('ytmusic-you-there-renderer');
     if (d && d.offsetParent !== null) {
       const b = d.querySelector('button, tp-yt-paper-button, yt-button-renderer');
-      if (b) { b.click(); setTimeout(() => window.__crewRadio.play(), 400); }
+      if (b) { b.click(); setTimeout(() => window.__dial.play(), 400); }
     }
   }
 

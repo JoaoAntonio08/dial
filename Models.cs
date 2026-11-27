@@ -1,4 +1,4 @@
-namespace CrewRadio;
+namespace Dial;
 
 /// <summary>Estado atual do player do YouTube Music (vem do Bridge.js).</summary>
 public sealed class PlayerState

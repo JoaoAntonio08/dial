@@ -1,7 +1,7 @@
 using System.Windows.Input;
 using System.Windows.Interop;
 
-namespace CrewRadio;
+namespace Dial;
 
 /// <summary>
 /// Atalhos globais (RegisterHotKey do Windows): funcionam com o jogo em foco,
@@ -37,7 +37,7 @@ public sealed class HotkeyManager : IDisposable
 
     public HotkeyManager()
     {
-        var p = new HwndSourceParameters("CrewRadioHotkeys") { ParentWindow = new IntPtr(-3) }; // HWND_MESSAGE
+        var p = new HwndSourceParameters("DialHotkeys") { ParentWindow = new IntPtr(-3) }; // HWND_MESSAGE
         _source = new HwndSource(p);
         _source.AddHook(WndProc);
     }

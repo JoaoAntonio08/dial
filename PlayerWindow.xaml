@@ -1,21 +1,21 @@
-<Window x:Class="CrewRadio.PlayerWindow"
+<Window x:Class="Dial.PlayerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="Crew Radio — Player do YouTube Music"
+        Title="Dial"
         Width="1150" Height="780" MinWidth="700" MinHeight="500"
         Background="#0F0F12"
         WindowStartupLocation="CenterScreen">
     <DockPanel>
         <Border DockPanel.Dock="Top" Background="#1A1A20" Padding="16,10" x:Name="Banner">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Content="Pronto, esconder player" Padding="14,6"
+                <Button DockPanel.Dock="Right" Content="Pronto, esconder" Padding="14,6"
                         Background="#FF2D55" Foreground="White" BorderThickness="0" FontWeight="SemiBold"
                         Cursor="Hand" Click="HideButton_Click"/>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Foreground="White" FontSize="15" FontWeight="Bold" Text="📻 Crew Radio"/>
+                    <TextBlock Foreground="White" FontSize="15" FontWeight="Bold" Text="Dial"/>
                     <TextBlock Foreground="#B8B8C4" FontSize="12.5" TextWrapping="Wrap" x:Name="BannerText"
-                               Text="Faça login na sua conta do YouTube Music aqui embaixo. Depois clique em “esconder” — a rádio continua rodando no ícone perto do relógio."/>
+                               Text=""/>
                 </StackPanel>
             </DockPanel>
         </Border>

@@ -1,0 +1,208 @@
+<Window x:Class="Dial.SetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Dial" Width="580" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="True" Topmost="False"
+        FontFamily="Bahnschrift, Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Accent" Color="#FF2D55"/>
+        <SolidColorBrush x:Key="Muted" Color="#9A9AA6"/>
+
+        <Style x:Key="Row" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="#17171C" BorderBrush="#24242B" BorderThickness="1"
+                                CornerRadius="8" Padding="18,14">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#1D1D23"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="B" Property="BorderBrush" Value="#55555F"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="on">
+                                <Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="B" Property="Background" Value="#1F161A"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Primary" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="{StaticResource Accent}" CornerRadius="6" Padding="22,10">
+                            <ContentPresenter HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#FF4769"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="B" Property="Background" Value="#2A2A31"/>
+                                <Setter Property="Foreground" Value="#6B6B75"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Quiet" TargetType="Button">
+            <Setter Property="Foreground" Value="#C8C8D0"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="Transparent" BorderBrush="#33333B" BorderThickness="1" CornerRadius="6" Padding="16,9">
+                            <ContentPresenter HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#1D1D23"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Glyph" TargetType="Button">
+            <Setter Property="Foreground" Value="#8A8A95"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="Transparent" CornerRadius="4" Width="30" Height="30">
+                            <TextBlock Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                       Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#24242B"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="#111114" BorderBrush="#2A2A31" BorderThickness="1" CornerRadius="10" Margin="12"
+            MouseLeftButtonDown="Drag">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity="0.55"/>
+        </Border.Effect>
+        <StackPanel Margin="30,20,30,28">
+            <DockPanel Margin="0,0,-12,14">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Glyph}" Click="Close_Click" ToolTip="Fechar"/>
+                <TextBlock Text="DIAL" Foreground="{StaticResource Accent}" FontSize="12" FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+            </DockPanel>
+
+            <!-- escolha do serviço -->
+            <StackPanel x:Name="PickPage">
+                <TextBlock Text="De onde vem a sua música?" Foreground="White" FontSize="25" FontWeight="SemiBold"/>
+                <TextBlock Margin="0,8,0,20" Foreground="{StaticResource Muted}" FontSize="13.5" TextWrapping="Wrap" LineHeight="20"
+                           Text="O Dial controla a música do PC inteiro: no jogo, no trabalho, onde você estiver. Dá para trocar depois pelo ícone perto do relógio."/>
+                <StackPanel x:Name="ServiceList"/>
+                <DockPanel Margin="0,14,0,0">
+                    <Button x:Name="ContinueButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Continuar"
+                            IsEnabled="False" Click="Continue_Click"/>
+                    <TextBlock x:Name="PickHint" Foreground="{StaticResource Muted}" FontSize="12.5" VerticalAlignment="Center"
+                               TextWrapping="Wrap" Margin="0,0,16,0"/>
+                </DockPanel>
+            </StackPanel>
+
+            <!-- playlists do Spotify (opcional) -->
+            <StackPanel x:Name="SpotifyPage" Visibility="Collapsed">
+                <TextBlock Text="Suas playlists do Spotify no menu" Foreground="White" FontSize="25" FontWeight="SemiBold"/>
+                <TextBlock Margin="0,8,0,18" Foreground="{StaticResource Muted}" FontSize="13.5" TextWrapping="Wrap" LineHeight="20"
+                           Text="Tocar, pausar, pular e o aviso de música nova já funcionam com o app do Spotify aberto. Para escolher playlists pelo menu, o Spotify pede um app de desenvolvedor seu (é grátis e leva um minuto). Se preferir, pule esta parte."/>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26"/>
+                        <ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="1" Foreground="{StaticResource Accent}" FontWeight="SemiBold" FontSize="14"/>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Foreground="White" FontSize="14" TextWrapping="Wrap">
+                            Abra o painel de desenvolvedor e clique em <Run FontWeight="SemiBold">Create app</Run>.
+                        </TextBlock>
+                        <Button Style="{StaticResource Quiet}" Content="Abrir developer.spotify.com" HorizontalAlignment="Left"
+                                Margin="0,8,0,0" Click="OpenDashboard_Click"/>
+                    </StackPanel>
+                </Grid>
+                <Grid Margin="0,6,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26"/>
+                        <ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="2" Foreground="{StaticResource Accent}" FontWeight="SemiBold" FontSize="14"/>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Foreground="White" FontSize="14" TextWrapping="Wrap">
+                            Em <Run FontWeight="SemiBold">Redirect URIs</Run>, coloque este endereço e marque <Run FontWeight="SemiBold">Web API</Run>:
+                        </TextBlock>
+                        <DockPanel Margin="0,8,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Copiar" Margin="8,0,0,0"
+                                    Click="CopyRedirect_Click" x:Name="CopyButton"/>
+                            <Border Background="#17171C" BorderBrush="#24242B" BorderThickness="1" CornerRadius="6" Padding="12,9">
+                                <TextBlock x:Name="RedirectText" Foreground="#E6E6EC" FontFamily="Consolas" FontSize="13"/>
+                            </Border>
+                        </DockPanel>
+                    </StackPanel>
+                </Grid>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26"/>
+                        <ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="3" Foreground="{StaticResource Accent}" FontWeight="SemiBold" FontSize="14"/>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Foreground="White" FontSize="14" TextWrapping="Wrap">
+                            Salve, copie o <Run FontWeight="SemiBold">Client ID</Run> e cole aqui:
+                        </TextBlock>
+                        <Border Background="#17171C" BorderBrush="#33333B" BorderThickness="1" CornerRadius="6" Margin="0,8,0,0">
+                            <TextBox x:Name="ClientIdBox" Background="Transparent" Foreground="White" BorderThickness="0"
+                                     CaretBrush="White" FontFamily="Consolas" FontSize="13.5" Padding="10,8"
+                                     TextChanged="ClientId_Changed"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock x:Name="SpotifyStatus" Margin="26,14,0,0" Foreground="{StaticResource Muted}" FontSize="12.5"
+                           TextWrapping="Wrap" Visibility="Collapsed"/>
+
+                <DockPanel Margin="0,22,0,0" LastChildFill="False">
+                    <Button x:Name="ConnectButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Conectar"
+                            IsEnabled="False" Click="Connect_Click"/>
+                    <Button x:Name="SkipButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Pular"
+                            Margin="0,0,10,0" Click="Skip_Click"/>
+                    <Button x:Name="DisconnectButton" DockPanel.Dock="Left" Style="{StaticResource Quiet}" Content="Desconectar"
+                            Visibility="Collapsed" Click="Disconnect_Click"/>
+                </DockPanel>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

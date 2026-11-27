@@ -1,6 +1,6 @@
 using System.Windows.Threading;
 
-namespace CrewRadio;
+namespace Dial;
 
 /// <summary>
 /// Modo XInput: lê o controle direto (só leitura — o jogo TAMBÉM recebe os botões).

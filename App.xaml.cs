@@ -4,13 +4,15 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
 
-namespace CrewRadio;
+namespace Dial;
 
 public partial class App : Application
 {
     private Mutex? _single;
     private Settings _settings = new();
-    private PlayerWindow _player = null!;
+    private IMusicSource _source = null!;
+    private string ServiceName => _source.Service.Name;
+    private bool IsYouTube => _source.Service.Id == ServiceId.YouTubeMusic;
     private OverlayWindow _overlay = null!;
     private HotkeyManager _hotkeys = null!;
     private ControllerPoller? _pad;
@@ -34,17 +36,24 @@ public partial class App : Application
     private int _openCount;
     private readonly DispatcherTimer _pushDebounce = new() { Interval = TimeSpan.FromMilliseconds(120) };
 
-    private static string PlaylistCache => Path.Combine(Settings.Folder, "playlists.json");
+    // o YouTube Music mantém o nome antigo do arquivo (quem atualizou não perde o cache)
+    private string PlaylistCache => Path.Combine(Settings.Folder,
+        IsYouTube ? "playlists.json" : $"playlists-{_source.Service.Id.ToString().ToLowerInvariant()}.json");
     private bool MenuOpen => _overlay?.MenuVisible == true;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        _single = new Mutex(true, "CrewRadio.SingleInstance", out var first);
+        // "--restart": aberto pelo próprio Dial ao trocar de serviço; espera a instância antiga sair
+        _single = new Mutex(false, "Dial.SingleInstance");
+        bool first;
+        try { first = _single.WaitOne(e.Args.Contains("--restart") ? 20000 : 0); }
+        catch (AbandonedMutexException) { first = true; }
         if (!first)
         {
-            MessageBox.Show("O Crew Radio já está rodando — procure o ícone ♪ perto do relógio.", "Crew Radio");
+            _single = null;
+            MessageBox.Show("O Dial já está rodando. Procure o ícone ♪ perto do relógio.", "Dial");
             Shutdown();
             return;
         }
@@ -63,10 +72,25 @@ public partial class App : Application
             _settings.OverlayPosition = "TopCenter";
             _settings.Save();
         }
-        Log($"Crew Radio iniciado ({Environment.ProcessPath}, build {File.GetLastWriteTime(Environment.ProcessPath ?? ""):yyyy-MM-dd HH:mm}).");
+        // Primeira vez: pergunta de onde vem a música
+        if (!Services.TryParse(_settings.Service, out var serviceId))
+        {
+            var pick = new SetupWindow(_settings);
+            pick.ShowDialog();
+            if (pick.Chosen == null) { Shutdown(); return; }
+            serviceId = pick.Chosen.Value;
+            _settings.Service = serviceId.ToString();
+            _settings.FirstRun = true;
+            _settings.Save();
+        }
+        _source = serviceId is ServiceId.Spotify or ServiceId.AppleMusic
+            ? new SystemMediaSource(serviceId, _settings)
+            : new PlayerWindow(WebServiceSpec.For(serviceId));
+
+        Log($"Dial iniciado com {ServiceName} ({Environment.ProcessPath}, build {File.GetLastWriteTime(Environment.ProcessPath ?? ""):yyyy-MM-dd HH:mm}).");
         LoadPlaylistCache();
         // Mesmo com o menu fechado: a página já pinta os cards escondida, e abrir fica instantâneo
-        _pushDebounce.Tick += (_, _) => { _pushDebounce.Stop(); if (_player != null) PushMenu(rebuild: true); };
+        _pushDebounce.Tick += (_, _) => { _pushDebounce.Stop(); PushMenu(rebuild: true); };
 
         _overlay = new OverlayWindow();
         _overlay.ApplyPosition(_settings.OverlayPosition);
@@ -77,10 +101,12 @@ public partial class App : Application
 
         StartController();
 
-        _tray = new TrayIcon();
+        _tray = new TrayIcon(_source.Service, _source.OpenLabel);
         _tray.Command += OnCommand;
         _tray.OpenMenu += () => OnCommand(RadioCommand.Menu);
-        _tray.OpenPlayer += () => _player.ShowPlayer();
+        _tray.OpenPlayer += () => _source.ShowPlayer();
+        _tray.ChangeService += ChangeService;
+        _tray.ConnectSpotify += ConnectSpotify;
         _tray.ReloadPlaylists += () => _ = RefreshPlaylistsAsync(force: true);
         _tray.EditSettings += EditSettings;
         _tray.ReloadSettings += ReloadSettings;
@@ -88,52 +114,35 @@ public partial class App : Application
         _tray.SteamHelp += ShowSteamHelp;
         _tray.Exit += ExitApp;
         _tray.SetSteamChecked(_settings.UseSteamInput);
+        _tray.SetSpotifyConnected(_source.HasLibrary);
 
-        _player = new PlayerWindow();
-        _player.PlayerStateChanged += OnState;
-        _player.PlayFailed += OnPlayFailed;
-        _player.Diag += Log;
+        _source.PlayerStateChanged += OnState;
+        _source.PlayFailed += OnPlayFailed;
+        _source.Diag += Log;
         var bridgeSeen = false;
-        _player.BridgeReady += () =>
+        _source.BridgeReady += () =>
         {
-            if (!bridgeSeen) { bridgeSeen = true; Log("YouTube Music conectado (login=" + _player.LastState.LoggedIn + ")."); }
+            if (!bridgeSeen) { bridgeSeen = true; Log($"{ServiceName} conectado (login={_source.LastState.LoggedIn})."); }
             if (MenuOpen) PushMenu(rebuild: true);
             if (!_playlistsFetched) _ = RefreshPlaylistsAsync(force: false);
         };
 
-        var startHidden = !_settings.FirstRun;
-        if (startHidden)
-        {
-            // O WebView2 precisa de uma janela real para iniciar: abre fora da tela e esconde.
-            _player.WindowStartupLocation = WindowStartupLocation.Manual;
-            _player.Left = -32000;
-            _player.Top = -32000;
-            _player.ShowInTaskbar = false;
-            _player.ShowActivated = false;
-        }
-        _player.Show();
-
+        var firstRun = _settings.FirstRun;
         try
         {
-            await _player.InitAsync();
+            await _source.InitAsync(firstRun);
         }
         catch (Exception ex)
         {
             MessageBox.Show(
                 "Não consegui iniciar o navegador interno (WebView2).\n\n" +
-                "Instale o \"Microsoft Edge WebView2 Runtime\" pelo site da Microsoft e abra o Crew Radio de novo.\n\n" + ex.Message,
-                "Crew Radio", MessageBoxButton.OK, MessageBoxImage.Error);
+                "Instale o \"Microsoft Edge WebView2 Runtime\" pelo site da Microsoft e abra o Dial de novo.\n\n" + ex.Message,
+                "Dial", MessageBoxButton.OK, MessageBoxImage.Error);
             ExitApp();
             return;
         }
 
-        if (startHidden)
-        {
-            // fica fora da tela (não Hide): assim a página do YouTube Music não vira "segundo plano"
-            _player.HidePlayer();
-            _player.ShowActivated = true;
-        }
-        else
+        if (firstRun)
         {
             _settings.FirstRun = false;
             _settings.Save();
@@ -147,7 +156,56 @@ public partial class App : Application
         var failures = _hotkeys.Failures.Count > 0
             ? "\nAtalhos que não funcionaram: " + string.Join(", ", _hotkeys.Failures)
             : "";
-        _tray.Notify("Crew Radio está rodando", OpenHint() + failures);
+        _tray.Notify("Dial está rodando", $"{ServiceName}. " + OpenHint() + failures);
+    }
+
+    // ------------------------------------------------------------------ serviço
+
+    /// <summary>Escolhe outro serviço e reabre o Dial com ele.</summary>
+    private void ChangeService()
+    {
+        var pick = new SetupWindow(_settings, current: _source.Service.Id);
+        pick.ShowDialog();
+        if (pick.Chosen == null) return;
+        if (pick.Chosen == _source.Service.Id)
+        {
+            if (pick.SpotifyChanged) AfterSpotifyChange();
+            return;
+        }
+        _settings.Service = pick.Chosen.Value.ToString();
+        _settings.FirstRun = true;
+        _settings.Save();
+        Log($"Trocando de {ServiceName} para {Services.Get(pick.Chosen.Value).Name}.");
+        try
+        {
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--restart") { UseShellExecute = false });
+        }
+        catch (Exception ex)
+        {
+            Log("Reabrir: " + ex.Message);
+            _tray.Notify("Feche e abra o Dial", $"A troca para {Services.Get(pick.Chosen.Value).Name} vale na próxima abertura.");
+            return;
+        }
+        ExitApp();
+    }
+
+    private void ConnectSpotify()
+    {
+        var w = new SetupWindow(_settings, spotifyOnly: true);
+        w.ShowDialog();
+        if (w.SpotifyChanged) AfterSpotifyChange();
+    }
+
+    private void AfterSpotifyChange()
+    {
+        (_source as SystemMediaSource)?.Spotify?.Reload();
+        _library = new();
+        _playlistsFetched = false;
+        _playlistError = "";
+        SavePlaylistCache();
+        _tray.SetSpotifyConnected(_source.HasLibrary);
+        PushMenu(rebuild: true);
+        if (_source.HasLibrary) _ = RefreshPlaylistsAsync(force: true);
     }
 
     // ------------------------------------------------------------------ entrada
@@ -184,8 +242,8 @@ public partial class App : Application
     {
         MessageBox.Show(
             "Com o Steam Input, segurar o botão Back faz o Steam trocar os botões do controle por teclas do NumPad.\n" +
-            "O jogo não recebe nada enquanto você segura Back, então o direcional não escolhe mais emote.\n\n" +
-            "1) Steam → Biblioteca → The Crew 2 → ícone do controle (Configuração do controle).\n" +
+            "O jogo não recebe nada enquanto você segura Back, então o direcional não faz a função dele no jogo.\n\n" +
+            "1) Steam → Biblioteca → o seu jogo → ícone do controle (Configuração do controle).\n" +
             "   Se pedir, ative o Steam Input para este jogo (Propriedades → Controle).\n" +
             "2) Clique no ícone de engrenagem/“Conjuntos de ações” → Adicionar CAMADA de ação → nome: Rádio.\n" +
             "3) Dentro da camada Rádio, defina (tipo: Tecla do teclado):\n" +
@@ -199,7 +257,7 @@ public partial class App : Application
             "Pronto: Back+↑ abre/fecha a rádio · Back+←/→ troca de card (ou de música) ·\n" +
             "Back+A toca · Back+B fecha · Back+↓ play/pause · Back+RB/LB volume.\n\n" +
             "O Back sozinho deixa de fazer a função dele no jogo. Se precisar dela, use outro botão para a camada (ex.: L3).",
-            "Crew Radio — Steam Input", MessageBoxButton.OK, MessageBoxImage.Information);
+            "Dial — Steam Input", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private async void OnCommand(RadioCommand cmd)
@@ -209,25 +267,25 @@ public partial class App : Application
             switch (cmd)
             {
                 case RadioCommand.TogglePlay:
-                    _player.TogglePlay();
-                    var st = Clone(_player.LastState);
+                    _source.TogglePlay();
+                    var st = Clone(_source.LastState);
                     st.Playing = !st.Playing;
                     _overlay.ShowCard(st, _settings.CardSeconds, st.Playing ? "▶ Tocando" : "❚❚ Pausado");
                     break;
                 case RadioCommand.Next:
-                    _player.Next();
-                    _overlay.ShowCard(_player.LastState, _settings.CardSeconds, "⏭ Próxima");
+                    _source.Next();
+                    _overlay.ShowCard(_source.LastState, _settings.CardSeconds, "⏭ Próxima");
                     break;
                 case RadioCommand.Previous:
-                    _player.Previous();
-                    _overlay.ShowCard(_player.LastState, _settings.CardSeconds, "⏮ Anterior");
+                    _source.Previous();
+                    _overlay.ShowCard(_source.LastState, _settings.CardSeconds, "⏮ Anterior");
                     break;
                 case RadioCommand.VolumeUp:
                 case RadioCommand.VolumeDown:
                     var step = Math.Clamp(_settings.VolumeStep, 1, 50) * (cmd == RadioCommand.VolumeUp ? 1 : -1);
-                    var v = await _player.VolumeByAsync(step);
+                    var v = await _source.VolumeByAsync(step);
                     if (MenuOpen) { if (v >= 0) _overlay.SetVolume(v); break; }
-                    _overlay.ShowCard(_player.LastState, _settings.CardSeconds, v >= 0 ? $"🔊 Volume {v}%" : "🔊 Volume");
+                    _overlay.ShowCard(_source.LastState, _settings.CardSeconds, v >= 0 ? $"🔊 Volume {v}%" : "🔊 Volume");
                     break;
                 case RadioCommand.Menu:
                     if (MenuOpen) CloseMenu(); else OpenMenu();
@@ -260,7 +318,7 @@ public partial class App : Application
         _overlay.ShowMenu(BuildView());
         _hotkeys.SetMenuMode(true);
 
-        if (_library.Count == 0 && !_loadingPlaylists && _player.LastState.LoggedIn) _ = RefreshPlaylistsAsync(force: true);
+        if (_library.Count == 0 && !_loadingPlaylists && _source.HasLibrary && _source.LastState.LoggedIn) _ = RefreshPlaylistsAsync(force: true);
         _ = _covers.LoadMissingAsync(_entries.Select(x => x.Thumb), () => _pushDebounce.Start());
     }
 
@@ -293,10 +351,11 @@ public partial class App : Application
 
     private MenuView BuildView()
     {
-        var st = _player.LastState;
-        var status = !_player.IsReady ? "Conectando ao YouTube Music…"
+        var st = _source.LastState;
+        var status = !_source.IsReady ? $"Conectando ao {ServiceName}…"
+            : !_source.Service.Embedded && !st.HasPlayer ? $"O {ServiceName} não está aberto. Escolha “{_source.OpenLabel}” ou dê play."
             : _loadingPlaylists ? "Carregando suas playlists…"
-            : st.HasPlayer && !st.LoggedIn ? "Sua conta não está conectada ao YouTube Music. Escolha “Abrir player” e entre de novo."
+            : st.HasPlayer && !st.LoggedIn ? $"Sua conta não está conectada ao {ServiceName}. Escolha “{_source.OpenLabel}” e entre de novo."
             : _library.Count == 0 && !string.IsNullOrEmpty(_playlistError) ? "Não consegui ler suas playlists (" + _playlistError + ")."
             : "";
 
@@ -333,29 +392,37 @@ public partial class App : Application
     private List<MenuEntry> BuildEntries()
     {
         var list = new List<MenuEntry>();
-        var st = _player.LastState;
+        var st = _source.LastState;
         var loggedOut = st.HasPlayer && !st.LoggedIn;
 
         var playerCard = new MenuEntry
         {
             Id = "::player",
             Kind = "player",
-            Title = "Abrir player",
-            Subtitle = "Login, busca e fila completa",
-            OnSelect = () => { CloseMenu(); _player.ShowPlayer(); },
+            Title = _source.OpenLabel,
+            Subtitle = _source.Service.Embedded ? "Login, busca e fila completa" : "Busca, fila e conta",
+            OnSelect = () => { CloseMenu(); _source.ShowPlayer(); },
         };
         if (loggedOut) list.Add(playerCard);
 
-        foreach (var x in _settings.ExtraPlaylists)
+        // Sem biblioteca (Apple Music, ou Spotify sem a Web API): só o atalho para o app
+        if (!_source.HasLibrary)
         {
-            var id = ExtractListId(x.Url);
-            if (string.IsNullOrEmpty(id)) continue;
-            list.Add(PlaylistEntry(new PlaylistItem { Id = id, Title = string.IsNullOrWhiteSpace(x.Name) ? id : x.Name, Subtitle = "Fixada" }));
+            list.Add(playerCard);
+            return list;
         }
 
+        if (IsYouTube)
+            foreach (var x in _settings.ExtraPlaylists)
+            {
+                var id = ExtractListId(x.Url);
+                if (string.IsNullOrEmpty(id)) continue;
+                list.Add(PlaylistEntry(new PlaylistItem { Id = id, Title = string.IsNullOrWhiteSpace(x.Name) ? id : x.Name, Subtitle = "Fixada" }));
+            }
+
         var lib = _library.ToList();
-        if (!lib.Any(p => p.Id == "LM"))
-            lib.Insert(0, new PlaylistItem { Id = "LM", Title = "Músicas curtidas", Subtitle = "Automática" });
+        foreach (var b in _source.BuiltInPlaylists.Reverse())
+            if (!lib.Any(p => p.Id == b.Id)) lib.Insert(0, b);
         foreach (var p in lib) list.Add(PlaylistEntry(p));
 
         list.Add(new MenuEntry
@@ -387,10 +454,10 @@ public partial class App : Application
         OnSelect = () =>
         {
             _currentPlaylistId = p.Id;
-            _player.PlayPlaylist(p.Id, _settings.Shuffle);
+            _source.PlayPlaylist(p.Id, _settings.Shuffle);
             CloseMenu();
             _overlay.SetCardLabel(CardLabel());
-            _overlay.ShowCard(_player.LastState, _settings.CardSeconds + 2, "Carregando…");
+            _overlay.ShowCard(_source.LastState, _settings.CardSeconds + 2, "Carregando…");
         },
     };
 
@@ -409,14 +476,15 @@ public partial class App : Application
     {
         if (_loadingPlaylists) return;
         if (!force && _playlistsFetched) return;
+        if (!_source.HasLibrary) return;
         _loadingPlaylists = true;
         if (MenuOpen) PushMenu(rebuild: false);
         try
         {
-            // espera a página terminar de montar (ytcfg)
-            for (var i = 0; i < 10 && !_player.IsReady; i++) await Task.Delay(500);
+            // espera a página terminar de montar
+            for (var i = 0; i < 10 && !_source.IsReady; i++) await Task.Delay(500);
             await Task.Delay(1500);
-            var (items, error) = await _player.GetPlaylistsAsync();
+            var (items, error) = await _source.GetPlaylistsAsync();
             _playlistError = error;
             if (items.Count > 0)
             {
@@ -467,14 +535,14 @@ public partial class App : Application
             // menu aberto: atualiza o "tocando" dele em vez de abrir o aviso
             _lastTrackKey = st.TrackKey;
             PushMenu(rebuild: false);
-            _tray.SetTooltip($"Crew Radio — {st.Title} · {st.Artist}");
+            _tray.SetTooltip($"Dial — {st.Title} · {st.Artist}");
         }
         else if (!string.IsNullOrEmpty(st.Title) && st.TrackKey != _lastTrackKey)
         {
             _lastTrackKey = st.TrackKey;
             _overlay.SetCardLabel(CardLabel());
             _overlay.ShowCard(st, _settings.CardSeconds);
-            _tray.SetTooltip($"Crew Radio — {st.Title} · {st.Artist}");
+            _tray.SetTooltip($"Dial — {st.Title} · {st.Artist}");
         }
         else if (_overlay.CardVisible)
         {
@@ -487,16 +555,16 @@ public partial class App : Application
         {
             _warnedLogin = true;
             Log("Player sem login (conta desconectada).");
-            _player.SetBanner("Sua conta não está conectada. Clique em “Fazer login” no canto superior direito do YouTube Music. Depois clique em “esconder” — a rádio continua rodando no ícone ♪ perto do relógio.");
-            _player.ShowPlayer();
+            _source.SetBanner($"Sua conta não está conectada. {_source.LoginHint} Depois clique em esconder: a música continua no ícone ♪ perto do relógio.");
+            _source.ShowPlayer();
             if (_wasLoggedIn || _library.Count > 0)
-                _tray.Notify("Sua conta do YouTube Music saiu", "O Google desconectou a conta dentro do Crew Radio. Faça login de novo no player que abriu.");
+                _tray.Notify($"Sua conta do {ServiceName} saiu", "A conta foi desconectada dentro do Dial. Entre de novo no player que abriu.");
             if (MenuOpen) PushMenu(rebuild: true);
         }
         else if (st.LoggedIn && _warnedLogin)
         {
             _warnedLogin = false;
-            _player.SetBanner("Pronto, você está logado! Pode clicar em “esconder” e ir jogar. " + OpenHint());
+            _source.SetBanner("Pronto, conta conectada. Pode clicar em esconder. " + OpenHint());
             _ = RefreshPlaylistsAsync(force: true);
         }
     }
@@ -505,8 +573,8 @@ public partial class App : Application
     {
         Log("Falha ao tocar: " + why);
         _currentPlaylistId = "";
-        _overlay.ShowCard(_player.LastState, _settings.CardSeconds + 3, "⚠ " + why);
-        if (!_player.LastState.LoggedIn) _player.ShowPlayer();
+        _overlay.ShowCard(_source.LastState, _settings.CardSeconds + 3, "⚠ " + why);
+        if (!_source.LastState.LoggedIn) _source.ShowPlayer();
     }
 
     // ------------------------------------------------------------------ configurações
@@ -524,6 +592,7 @@ public partial class App : Application
     {
         _settings = Settings.Load();
         _settings.FirstRun = false;
+        (_source as SystemMediaSource)?.Spotify?.Reload();
         _overlay.ApplyPosition(_settings.OverlayPosition);
         _hotkeys.Load(_settings.Keys);
         StartController();
@@ -537,7 +606,7 @@ public partial class App : Application
         var line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {text}\n";
         // Arquivo aberto em modo compartilhado (um editor/antivírus segurando o log não derruba a escrita);
         // se mesmo assim falhar, vai para uma cópia em %TEMP%.
-        foreach (var path in new[] { Path.Combine(Settings.Folder, "log.txt"), Path.Combine(Path.GetTempPath(), "CrewRadio-log.txt") })
+        foreach (var path in new[] { Path.Combine(Settings.Folder, "log.txt"), Path.Combine(Path.GetTempPath(), "Dial-log.txt") })
         {
             try
             {
@@ -563,11 +632,14 @@ public partial class App : Application
             _pad?.Dispose();
             _tray?.Dispose();
             // fecha o navegador do player com calma para o login ficar salvo
-            if (_player != null)
+            if (_source != null)
             {
-                await _player.ShutdownAsync();
-                _player.AllowClose = true;
-                _player.Close();
+                await _source.ShutdownAsync();
+                if (_source is PlayerWindow web)
+                {
+                    web.AllowClose = true;
+                    web.Close();
+                }
             }
             _overlay?.Close();
         }

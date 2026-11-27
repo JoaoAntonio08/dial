@@ -2,12 +2,12 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace CrewRadio;
+namespace Dial;
 
 public sealed class ExtraPlaylist
 {
     public string Name { get; set; } = "";
-    /// <summary>Link da playlist (music.youtube.com/playlist?list=...) ou só o ID.</summary>
+    /// <summary>Só no YouTube Music: link da playlist (music.youtube.com/playlist?list=...) ou só o ID.</summary>
     public string Url { get; set; } = "";
 }
 
@@ -61,9 +61,31 @@ public sealed class Settings
 
     public bool FirstRun { get; set; } = true;
 
+    /// <summary>De onde vem a música: YouTubeMusic, Spotify, Deezer, SoundCloud ou AppleMusic. Vazio = perguntar.</summary>
+    public string Service { get; set; } = "";
+
+    /// <summary>Client ID do seu app em developer.spotify.com (só para ver as playlists do Spotify no menu).</summary>
+    public string SpotifyClientId { get; set; } = "";
+
     [JsonIgnore]
-    public static string Folder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CrewRadio");
+    public static string Folder { get; } = ResolveFolder();
+
+    /// <summary>
+    /// %APPDATA%\Dial. Quem vinha do nome antigo (Crew Radio) tem a pasta levada para cá na primeira
+    /// abertura: configurações, playlists e o perfil do navegador (login) vão junto.
+    /// </summary>
+    private static string ResolveFolder()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var folder = Path.Combine(appData, "Dial");
+        var old = Path.Combine(appData, "CrewRadio");
+        try
+        {
+            if (!Directory.Exists(folder) && Directory.Exists(old)) Directory.Move(old, folder);
+        }
+        catch { /* pasta antiga em uso: começa do zero na nova */ }
+        return folder;
+    }
 
     [JsonIgnore]
     public static string FilePath => Path.Combine(Folder, "settings.json");
@@ -103,6 +125,12 @@ public sealed class Settings
                     s.Keys = DefaultKeys();
                     s.KeysVersion = CurrentKeysVersion;
                     if (raw.Contains("\"ControllerEnabled\": false")) s.ControllerMode = "Off";
+                    s.Save();
+                }
+                // Quem vinha de antes da escolha de serviço usava o YouTube Music
+                if (!raw.Contains("\"Service\""))
+                {
+                    s.Service = nameof(ServiceId.YouTubeMusic);
                     s.Save();
                 }
                 // Garante que comandos novos/apagados voltem ao padrão

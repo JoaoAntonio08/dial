@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace CrewRadio;
+namespace Dial;
 
 internal static class Native
 {
