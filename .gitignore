@@ -1,0 +1,8 @@
+bin/
+obj/
+dist/
+.vs/
+*.user
+
+# protótipo antigo do menu (React/WebGL), não faz mais parte do build
+ui/
