@@ -11,7 +11,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>Dial</AssemblyName>
     <Product>Dial</Product>
-    <Version>2.0.0</Version>
+    <Version>2.0.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\Dial.ico</ApplicationIcon>
     <!-- Publish: um único .exe que já leva o .NET junto -->
