@@ -1,7 +1,7 @@
 <Window x:Class="Dial.SetupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Dial" Width="580" SizeToContent="Height"
+        Title="Dial" Icon="pack://application:,,,/Assets/Dial.ico" Width="580" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True" Topmost="False"
         FontFamily="Bahnschrift, Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">

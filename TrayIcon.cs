@@ -31,7 +31,7 @@ public sealed class TrayIcon : IDisposable
     {
         _icon = new WinForms.NotifyIcon
         {
-            Icon = BuildIcon(),
+            Icon = LoadTrayIcon(),
             Text = "Dial",
             Visible = true,
         };
@@ -99,6 +99,21 @@ public sealed class TrayIcon : IDisposable
     {
         // NotifyIcon.Text aceita no máximo 127 caracteres
         _icon.Text = text.Length > 120 ? text[..120] + "…" : text;
+    }
+
+    /// <summary>
+    /// Ícone do tray (Assets\DialTray.ico) no tamanho certo para a escala da tela: o .ico traz versões
+    /// desenhadas para 16, 20, 24 e 32 px, então não fica borrado em 125% ou 150%.
+    /// </summary>
+    private static Icon LoadTrayIcon()
+    {
+        try
+        {
+            using var s = typeof(TrayIcon).Assembly.GetManifestResourceStream("Dial.Tray.ico");
+            if (s != null) return new Icon(s, WinForms.SystemInformation.SmallIconSize);
+        }
+        catch { /* recurso faltando: desenha na hora */ }
+        return BuildIcon();
     }
 
     public static Icon BuildIcon()

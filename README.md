@@ -40,7 +40,8 @@ Premium; sem ele, o Dial abre a playlist no app para você dar play.
 
 1. Baixe o `Dial.exe` na página de [Releases](../../releases) e coloque numa pasta qualquer.
 2. Escolha o serviço. Nos que tocam dentro do Dial, entre na sua conta e clique em **Pronto, esconder**.
-3. A partir daí o programa fica só no ícone ♪ perto do relógio.
+3. A partir daí o programa fica só no ícone perto do relógio. Ele também cria um atalho no Menu Iniciar,
+   então depois é só digitar "Dial" na busca do Windows para abrir.
 
 Precisa do Windows 10 ou 11 com o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 (no Windows 11 ele já vem instalado).

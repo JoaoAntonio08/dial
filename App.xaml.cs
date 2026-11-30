@@ -65,6 +65,8 @@ public partial class App : Application
         };
 
         _settings = Settings.Load();
+        // atalho no Menu Iniciar: é o que faz o Dial aparecer na busca do Windows
+        var shortcut = StartMenu.Ensure();
         if (_settings.UiVersion < 2)
         {
             // visual novo: rádio no topo, centralizada
@@ -88,6 +90,7 @@ public partial class App : Application
             : new PlayerWindow(WebServiceSpec.For(serviceId));
 
         Log($"Dial iniciado com {ServiceName} ({Environment.ProcessPath}, build {File.GetLastWriteTime(Environment.ProcessPath ?? ""):yyyy-MM-dd HH:mm}).");
+        if (shortcut.Length > 0) Log(shortcut);
         LoadPlaylistCache();
         // Mesmo com o menu fechado: a página já pinta os cards escondida, e abrir fica instantâneo
         _pushDebounce.Tick += (_, _) => { _pushDebounce.Stop(); PushMenu(rebuild: true); };

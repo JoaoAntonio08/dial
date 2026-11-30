@@ -13,6 +13,7 @@
     <Product>Dial</Product>
     <Version>2.0.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Dial.ico</ApplicationIcon>
     <!-- Publish: um único .exe que já leva o .NET junto -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
@@ -30,6 +31,10 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Bridges\*.js" />
+    <!-- ícone do tray: disco vermelho, desenhado para 16–32 px -->
+    <EmbeddedResource Include="Assets\DialTray.ico" LogicalName="Dial.Tray.ico" />
+    <!-- ícone das janelas (pack://application:,,,/Assets/Dial.ico) -->
+    <Resource Include="Assets\Dial.ico" />
   </ItemGroup>
 
   <PropertyGroup>
